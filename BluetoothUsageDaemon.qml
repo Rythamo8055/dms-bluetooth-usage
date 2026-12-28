@@ -301,12 +301,17 @@ PluginComponent {
     // A session that was left open across a shutdown must not count the
     // downtime as connected time. Close it at its last heartbeat and let the
     // normal connection pass open a fresh session if the device is still here.
-    function reconcileStaleSessions(now) {
+    function reconcileStaleSessions(now, connectedByKey) {
         var dirty = false;
-        var threshold = now - graceSeconds * 1000;
+        // Keep the threshold above the 30 s heartbeat interval (matching line
+        // 414) so short grace periods (15 s / 30 s) never close an active
+        // session on a normal tick.
+        var threshold = now - Math.max(graceSeconds * 1000, 35000);
         for (var address in store.devices) {
             var record = store.devices[address];
             if (!record || !record.activeStart)
+                continue;
+            if (connectedByKey && connectedByKey[address])
                 continue;
             if (pendingDisconnects[address])
                 continue;
@@ -351,10 +356,10 @@ PluginComponent {
         checkReset();
 
         var now = Date.now();
-        var dirty = reconcileStaleSessions(now);
         var adapter = BluetoothService.adapter;
         if (!adapter) {
-            if (dirty)
+            var staleDirty = reconcileStaleSessions(now, null);
+            if (staleDirty)
                 writeNow();
             updateNeedsTick();
             firstTick = false;
@@ -365,6 +370,8 @@ PluginComponent {
         var connectedByKey = {};
         for (var i = 0; i < devices.length; i++)
             connectedByKey[deviceKey(devices[i])] = devices[i];
+
+        var dirty = reconcileStaleSessions(now, connectedByKey);
 
         var wasTrackedConnected = trackedConnected;
         trackedConnected = Object.keys(connectedByKey).length > 0;
