@@ -231,7 +231,7 @@ PluginComponent {
         ? (Theme.widgetActiveTextColor ?? Theme.primary)
         : Theme.widgetTextColor
     readonly property int barFontSize: typeof Theme.barTextSize === "function"
-        ? Theme.barTextSize(root.barThickness, root.barConfig ? root.barConfig.fontScale : undefined)
+        ? Theme.barTextSize(root.barThickness, root.barConfig ? root.barConfig.fontScale : undefined, root.barConfig ? root.barConfig.maximizeWidgetText : false)
         : Theme.fontSizeSmall
     readonly property string barIcon: {
         if (root.primaryDevice)
@@ -241,8 +241,9 @@ PluginComponent {
 
     function advanceClock() {
         nowMs = Date.now();
+        var activePlaying = !!(primaryRecord && primaryRecord.playingStart);
         var secondsVisible = primaryLiveSeconds < 60
-                || (primaryPlayingSeconds > 0 && primaryPlayingSeconds < 60);
+                || (activePlaying && primaryPlayingSeconds < 60);
         var nextInterval = secondsVisible ? 1000 : (60000 - (Date.now() % 60000) + 50);
         if (Math.abs(nowTimer.interval - nextInterval) > 500)
             nowTimer.interval = nextInterval;
@@ -302,7 +303,7 @@ PluginComponent {
         id: nowTimer
         interval: 1000
         repeat: true
-        running: root.hasConnected
+        running: root.hasConnected && root.surfaceLive !== false
         onTriggered: root.advanceClock()
     }
 
@@ -405,8 +406,16 @@ PluginComponent {
                 }
 
                 StyledText {
+                    text: root.barListeningText
+                    visible: !root.compactBar && text.length > 0
+                    font.pixelSize: root.barFontSize
+                    color: root.barListeningColor
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
+                StyledText {
                     text: root.barBattery
-                    visible: root.compactBar && text.length > 0
+                    visible: text.length > 0
                     font.pixelSize: root.barFontSize
                     color: Theme.widgetTextColor
                     anchors.horizontalCenter: parent.horizontalCenter

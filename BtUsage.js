@@ -123,10 +123,10 @@ function idleTotal(record, now) {
 // currently running session. The UI adds the live seconds itself so the chart
 // and the "today" total never disagree.
 function weekDaysStored(devices, now) {
-    return buildWeek(devices, now, false);
+    return buildWeek(devices, now);
 }
 
-function buildWeek(devices, now, includeLive) {
+function buildWeek(devices, now) {
     var result = [];
     var todayStart = dayStart(now);
     for (var offset = 6; offset >= 0; offset--) {
@@ -143,11 +143,6 @@ function buildWeek(devices, now, includeLive) {
                 continue;
             seconds += record.days ? (record.days[key] || 0) : 0;
             playing += record.playingDays ? (record.playingDays[key] || 0) : 0;
-            if (includeLive) {
-                var dayEnd = nextDayStart(start);
-                seconds += liveInRange(record.activeStart, now, start, dayEnd);
-                playing += liveInRange(record.playingStart, now, start, dayEnd);
-            }
         }
 
         result.push({

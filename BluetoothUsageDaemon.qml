@@ -30,7 +30,6 @@ PluginComponent {
     property var playingAddresses: ({})
     property bool audioProbeAvailable: false
     property bool audioProbeInFlight: false
-    property double audioProbeStartedAt: 0
     property bool audioSubscribeFailed: false
     property bool audioSubscribeRestarting: false
     property int audioSubscribeBackoffMs: 2000
@@ -309,8 +308,8 @@ PluginComponent {
     // normal connection pass open a fresh session if the device is still here.
     function reconcileStaleSessions(now, connectedByKey, forceStale) {
         var dirty = false;
-        // Keep the threshold above the 30 s heartbeat interval (matching line
-        // 414) so short grace periods (15 s / 30 s) never close an active
+        // Keep the threshold above the 30 s heartbeat interval (matching lines
+        // 420 and 430) so short grace periods (15 s / 30 s) never close an active
         // session on a normal tick. On firstTick after a restart/reboot, close
         // stale sessions even if the device is already connected so downtime
         // is never counted as connected or listening time.
@@ -338,7 +337,6 @@ PluginComponent {
         if (audioProbe.running || audioProbeInFlight)
             return;
         audioProbeInFlight = true;
-        audioProbeStartedAt = Date.now();
         audioProbeTimeout.restart();
         audioProbe.running = true;
     }
@@ -820,6 +818,18 @@ PluginComponent {
         }
     }
 
+    Timer {
+        id: audioSubscribeStableTimer
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            if (audioEvents.running && !root.audioSubscribeRestarting) {
+                root.audioSubscribeFailed = false;
+                root.audioSubscribeBackoffMs = 2000;
+            }
+        }
+    }
+
     Process {
         id: audioEvents
         command: ["env", "LC_ALL=C", "pactl", "subscribe"]
@@ -827,6 +837,10 @@ PluginComponent {
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: line => {
+                // First event proves pactl is genuinely running (not missing via env).
+                root.audioSubscribeFailed = false;
+                root.audioSubscribeBackoffMs = 2000;
+                audioSubscribeStableTimer.stop();
                 // Ignore client events caused by our own probe/subscribe
                 // clients; only stream/sink changes matter for listening state.
                 if (line.indexOf("sink-input") !== -1 || line.indexOf("on sink") !== -1)
@@ -835,12 +849,11 @@ PluginComponent {
         }
         stderr: StdioCollector {}
         onStarted: {
-            root.audioSubscribeFailed = false;
-            root.audioSubscribeRestarting = false;
-            root.audioSubscribeBackoffMs = 2000;
             audioRestartTimer.stop();
+            audioSubscribeStableTimer.restart();
         }
         onExited: (exitCode, exitStatus) => {
+            audioSubscribeStableTimer.stop();
             if (root.trackedConnected) {
                 root.audioSubscribeFailed = true;
                 root.audioSubscribeRestarting = true;
