@@ -54,11 +54,14 @@ function liveToday(record, now) {
     return (now - start) / 1000;
 }
 
-// Actual audio output time, as opposed to merely being connected.
+// Actual audio output time for the current session, as opposed to merely being connected.
+// Includes completed listening runs in this session plus any currently running playback.
 function livePlaying(record, now) {
-    if (!record || !record.playingStart)
+    if (!record || !record.activeStart)
         return 0;
-    return Math.max(0, (now - record.playingStart) / 1000);
+    var stored = Number(record.sessionPlayingSeconds) || 0;
+    var active = record.playingStart ? Math.max(0, (now - record.playingStart) / 1000) : 0;
+    return stored + active;
 }
 
 function livePlayingToday(record, now) {

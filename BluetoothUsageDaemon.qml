@@ -32,6 +32,7 @@ PluginComponent {
     property bool audioProbeInFlight: false
     property double audioProbeStartedAt: 0
     property bool audioSubscribeFailed: false
+    property int audioSubscribeBackoffMs: 2000
     property bool trackedConnected: false
     property bool needsTick: false
     property int pendingCount: 0
@@ -93,6 +94,7 @@ PluginComponent {
         record.sessions = Array.isArray(record.sessions) ? record.sessions : [];
         record.activeStart = Number(record.activeStart) || 0;
         record.playingStart = Number(record.playingStart) || 0;
+        record.sessionPlayingSeconds = Number(record.sessionPlayingSeconds) || 0;
         record.lastSeen = Number(record.lastSeen) || 0;
         record.lastPlayingSeen = Number(record.lastPlayingSeen) || 0;
         record.lastConnected = Number(record.lastConnected) || 0;
@@ -180,6 +182,7 @@ PluginComponent {
             sessions: [],
             activeStart: 0,
             playingStart: 0,
+            sessionPlayingSeconds: 0,
             lastSeen: 0,
             lastPlayingSeen: 0,
             lastConnected: 0,
@@ -241,6 +244,7 @@ PluginComponent {
         if (seconds > 0) {
             addToPlayingDays(record, start, end);
             record.playingSeconds = (record.playingSeconds || 0) + seconds;
+            record.sessionPlayingSeconds = (record.sessionPlayingSeconds || 0) + seconds;
         }
 
         record.playingStart = 0;
@@ -279,6 +283,7 @@ PluginComponent {
         }
 
         record.activeStart = 0;
+        record.sessionPlayingSeconds = 0;
         record.lastSeen = end;
         record.lastDisconnected = end;
 
@@ -301,17 +306,19 @@ PluginComponent {
     // A session that was left open across a shutdown must not count the
     // downtime as connected time. Close it at its last heartbeat and let the
     // normal connection pass open a fresh session if the device is still here.
-    function reconcileStaleSessions(now, connectedByKey) {
+    function reconcileStaleSessions(now, connectedByKey, forceStale) {
         var dirty = false;
         // Keep the threshold above the 30 s heartbeat interval (matching line
         // 414) so short grace periods (15 s / 30 s) never close an active
-        // session on a normal tick.
+        // session on a normal tick. On firstTick after a restart/reboot, close
+        // stale sessions even if the device is already connected so downtime
+        // is never counted as connected or listening time.
         var threshold = now - Math.max(graceSeconds * 1000, 35000);
         for (var address in store.devices) {
             var record = store.devices[address];
             if (!record || !record.activeStart)
                 continue;
-            if (connectedByKey && connectedByKey[address])
+            if (!forceStale && connectedByKey && connectedByKey[address])
                 continue;
             if (pendingDisconnects[address])
                 continue;
@@ -358,7 +365,7 @@ PluginComponent {
         var now = Date.now();
         var adapter = BluetoothService.adapter;
         if (!adapter) {
-            var staleDirty = reconcileStaleSessions(now, null);
+            var staleDirty = reconcileStaleSessions(now, null, firstTick);
             if (staleDirty)
                 writeNow();
             updateNeedsTick();
@@ -371,7 +378,7 @@ PluginComponent {
         for (var i = 0; i < devices.length; i++)
             connectedByKey[deviceKey(devices[i])] = devices[i];
 
-        var dirty = reconcileStaleSessions(now, connectedByKey);
+        var dirty = reconcileStaleSessions(now, connectedByKey, firstTick);
 
         var wasTrackedConnected = trackedConnected;
         trackedConnected = Object.keys(connectedByKey).length > 0;
@@ -409,7 +416,8 @@ PluginComponent {
                         }
                         record.lastPlayingSeen = now;
                     } else if (record.playingStart) {
-                        closePlaying(record, record.lastPlayingSeen || now, now);
+                        var playingStale = now - (record.lastPlayingSeen || now) > Math.max(graceSeconds * 1000, 35000);
+                        closePlaying(record, playingStale ? (record.lastPlayingSeen || now) : now, now);
                         dirty = true;
                     }
                 }
@@ -453,6 +461,7 @@ PluginComponent {
 
             if (!existing.activeStart) {
                 existing.activeStart = now;
+                existing.sessionPlayingSeconds = 0;
                 existing.lastConnected = now;
                 existing.lastSeen = now;
                 existing.name = displayName(device);
@@ -478,6 +487,8 @@ PluginComponent {
         if (now - lastHeartbeat >= 30000) {
             var hasActiveSession = false;
             for (var activeAddress in store.devices) {
+                if (pendingDisconnects[activeAddress])
+                    continue;
                 if (store.devices[activeAddress].activeStart) {
                     store.devices[activeAddress].lastSeen = now;
                     hasActiveSession = true;
@@ -773,6 +784,18 @@ PluginComponent {
     }
 
     Timer {
+        id: audioRestartTimer
+        interval: root.audioSubscribeBackoffMs
+        repeat: false
+        onTriggered: {
+            if (root.storeLoaded && root.trackedConnected && !audioEvents.running) {
+                audioEvents.running = true;
+                root.refreshSinks();
+            }
+        }
+    }
+
+    Timer {
         id: audioFallbackTimer
         interval: 5000
         repeat: true
@@ -807,10 +830,18 @@ PluginComponent {
             }
         }
         stderr: StdioCollector {}
-        onStarted: root.audioSubscribeFailed = false
+        onStarted: {
+            root.audioSubscribeFailed = false;
+            root.audioSubscribeBackoffMs = 2000;
+            audioRestartTimer.stop();
+        }
         onExited: (exitCode, exitStatus) => {
-            if (root.trackedConnected)
+            if (root.trackedConnected) {
                 root.audioSubscribeFailed = true;
+                audioRestartTimer.interval = root.audioSubscribeBackoffMs;
+                audioRestartTimer.restart();
+                root.audioSubscribeBackoffMs = Math.min(60000, root.audioSubscribeBackoffMs * 2);
+            }
         }
     }
 

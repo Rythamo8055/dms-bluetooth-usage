@@ -221,9 +221,17 @@ PluginComponent {
         return root.usageLoaded && root.todayPlayingTotal >= 1 ? BtUsage.duration(root.todayPlayingTotal, true) : "";
     }
     readonly property color barListeningColor: root.hasConnected && root.primaryPlayingSeconds >= 1
-        ? Theme.primary
-        : Theme.surfaceVariantText
-    readonly property color barAccent: root.hasConnected ? Theme.primary : Theme.surfaceVariantText
+        ? (Theme.widgetActiveIconColor ?? Theme.primary)
+        : Theme.widgetTextColor
+    readonly property color barAccent: root.hasConnected
+        ? (Theme.widgetActiveIconColor ?? Theme.primary)
+        : Theme.widgetIconColor
+    readonly property color barTextColor: root.hasConnected
+        ? (Theme.widgetActiveTextColor ?? Theme.primary)
+        : Theme.widgetTextColor
+    readonly property int barFontSize: typeof Theme.barTextSize === "function"
+        ? Theme.barTextSize(root.barThickness, root.barConfig ? root.barConfig.fontScale : undefined)
+        : Theme.fontSizeSmall
     readonly property string barIcon: {
         if (root.primaryDevice)
             return BluetoothService.getDeviceIcon(root.primaryDevice);
@@ -301,7 +309,11 @@ PluginComponent {
         interval: 60000
         repeat: true
         running: true
-        onTriggered: root.todayKey = BtUsage.dateKey(Date.now())
+        onTriggered: {
+            var now = Date.now();
+            root.nowMs = now;
+            root.todayKey = BtUsage.dateKey(now);
+        }
     }
 
     FileView {
@@ -330,7 +342,7 @@ PluginComponent {
 
                 DIcon {
                     name: root.barIcon
-                    size: Theme.iconSize - Theme.spacingXS
+                    size: root.iconSize
                     color: root.barAccent
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -338,16 +350,16 @@ PluginComponent {
                 StyledText {
                     text: root.barText
                     visible: text.length > 0
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.barFontSize
                     font.weight: root.hasConnected ? Theme.fontWeightMedium : Font.Normal
-                    color: root.hasConnected ? Theme.surfaceText : Theme.surfaceVariantText
+                    color: root.barTextColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
                 StyledText {
                     text: root.barListeningText.length > 0 ? "\u00b7 " + root.barListeningText : ""
                     visible: text.length > 0
-                    font.pixelSize: Theme.fontSizeSmall
+                    font.pixelSize: root.barFontSize
                     color: root.barListeningColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -355,8 +367,8 @@ PluginComponent {
                 StyledText {
                     text: root.barBattery
                     visible: text.length > 0
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.surfaceVariantText
+                    font.pixelSize: root.barFontSize
+                    color: Theme.widgetTextColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -378,7 +390,7 @@ PluginComponent {
 
                 DIcon {
                     name: root.barIcon
-                    size: Theme.iconSize - Theme.spacingXS
+                    size: root.iconSize
                     color: root.barAccent
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
@@ -386,8 +398,8 @@ PluginComponent {
                 StyledText {
                     text: root.barText
                     visible: text.length > 0
-                    font.pixelSize: Theme.fontSizeXSmall
-                    color: root.hasConnected ? Theme.surfaceText : Theme.surfaceVariantText
+                    font.pixelSize: root.barFontSize
+                    color: root.barTextColor
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
             }
