@@ -26,6 +26,7 @@ PluginComponent {
     readonly property bool trackAllDevices: pluginData.trackAllDevices === true
     readonly property bool hideWhenIdle: pluginData.hideWhenIdle === true
     readonly property bool showBattery: pluginData.showBattery !== false
+    readonly property bool compactBar: pluginData.compactBar === true
     readonly property bool showListeningInBar: pluginData.showListeningInBar !== false
     readonly property string statePath: StandardPaths.writableLocation(StandardPaths.GenericStateLocation) + "/dms/bluetooth-usage.json"
 
@@ -211,7 +212,7 @@ PluginComponent {
     }
     readonly property string barListeningText: {
         var tick = root.nowMs;
-        if (!root.showListeningInBar)
+        if (root.compactBar || !root.showListeningInBar)
             return "";
         if (root.hasConnected) {
             if (root.primaryPlayingSeconds >= 1)
@@ -332,13 +333,13 @@ PluginComponent {
             id: horizontalPill
 
             visible: root.showBarPill
-            implicitWidth: visible ? horizontalRow.implicitWidth + Theme.spacingS * 2 : 0
+            implicitWidth: visible ? horizontalRow.implicitWidth + (root.compactBar ? Theme.spacingXS * 2 : Theme.spacingS * 2) : 0
             implicitHeight: Math.max(Theme.iconSize, horizontalRow.implicitHeight)
 
             Row {
                 id: horizontalRow
                 anchors.centerIn: parent
-                spacing: Theme.spacingXS
+                spacing: root.compactBar ? Theme.spacingXXS : Theme.spacingXS
 
                 DIcon {
                     name: root.barIcon
@@ -400,6 +401,14 @@ PluginComponent {
                     visible: text.length > 0
                     font.pixelSize: root.barFontSize
                     color: root.barTextColor
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
+                StyledText {
+                    text: root.barBattery
+                    visible: root.compactBar && text.length > 0
+                    font.pixelSize: root.barFontSize
+                    color: Theme.widgetTextColor
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
             }

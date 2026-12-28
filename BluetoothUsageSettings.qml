@@ -24,6 +24,13 @@ PluginSettings {
     }
 
     ToggleSetting {
+        settingKey: "compactBar"
+        label: "Compact bar mode (for narrow bars like niri)"
+        description: "Uses tighter padding, hides the separate listening segment, and keeps icon + time + battery %."
+        defaultValue: false
+    }
+
+    ToggleSetting {
         settingKey: "showListeningInBar"
         label: "Show listening time in the bar"
         description: "Adds the actual audio-output time next to the connected time, for example: 23m · 18m."

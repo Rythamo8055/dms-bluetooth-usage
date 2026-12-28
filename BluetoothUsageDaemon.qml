@@ -32,6 +32,7 @@ PluginComponent {
     property bool audioProbeInFlight: false
     property double audioProbeStartedAt: 0
     property bool audioSubscribeFailed: false
+    property bool audioSubscribeRestarting: false
     property int audioSubscribeBackoffMs: 2000
     property bool trackedConnected: false
     property bool needsTick: false
@@ -655,6 +656,9 @@ PluginComponent {
         var topName = "";
         var topSeconds = 0;
         var todayStart = BtUsage.dayStart(now);
+        var weekStartDate = new Date(todayStart);
+        weekStartDate.setDate(weekStartDate.getDate() - 6);
+        var weekStart = weekStartDate.getTime();
 
         for (var address in store.devices) {
             var record = store.devices[address];
@@ -670,8 +674,8 @@ PluginComponent {
                 deviceConnected += record.days ? (record.days[key] || 0) : 0;
                 devicePlaying += record.playingDays ? (record.playingDays[key] || 0) : 0;
             }
-            deviceConnected += BtUsage.liveToday(record, now);
-            devicePlaying += BtUsage.livePlayingToday(record, now);
+            deviceConnected += BtUsage.liveInRange(record.activeStart, now, weekStart, now);
+            devicePlaying += BtUsage.liveInRange(record.playingStart, now, weekStart, now);
 
             connected += deviceConnected;
             playing += devicePlaying;
@@ -788,8 +792,8 @@ PluginComponent {
         interval: root.audioSubscribeBackoffMs
         repeat: false
         onTriggered: {
-            if (root.storeLoaded && root.trackedConnected && !audioEvents.running) {
-                audioEvents.running = true;
+            if (root.storeLoaded && root.trackedConnected) {
+                root.audioSubscribeRestarting = false;
                 root.refreshSinks();
             }
         }
@@ -818,8 +822,8 @@ PluginComponent {
 
     Process {
         id: audioEvents
-        command: ["pactl", "subscribe"]
-        running: root.storeLoaded && root.trackedConnected
+        command: ["env", "LC_ALL=C", "pactl", "subscribe"]
+        running: root.storeLoaded && root.trackedConnected && !root.audioSubscribeRestarting
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: line => {
@@ -832,12 +836,14 @@ PluginComponent {
         stderr: StdioCollector {}
         onStarted: {
             root.audioSubscribeFailed = false;
+            root.audioSubscribeRestarting = false;
             root.audioSubscribeBackoffMs = 2000;
             audioRestartTimer.stop();
         }
         onExited: (exitCode, exitStatus) => {
             if (root.trackedConnected) {
                 root.audioSubscribeFailed = true;
+                root.audioSubscribeRestarting = true;
                 audioRestartTimer.interval = root.audioSubscribeBackoffMs;
                 audioRestartTimer.restart();
                 root.audioSubscribeBackoffMs = Math.min(60000, root.audioSubscribeBackoffMs * 2);

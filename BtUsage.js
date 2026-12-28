@@ -96,7 +96,17 @@ function totalSeconds(record, now) {
 function playingTotal(record, now) {
     if (!record)
         return 0;
-    return (record.playingSeconds || 0) + livePlaying(record, now);
+    var active = record.playingStart ? Math.max(0, (now - record.playingStart) / 1000) : 0;
+    return (record.playingSeconds || 0) + active;
+}
+
+// Overlap in seconds between an open interval [start, now] and [rangeStart, rangeEnd].
+function liveInRange(start, now, rangeStart, rangeEnd) {
+    if (!start)
+        return 0;
+    var s = Math.max(start, rangeStart);
+    var e = Math.min(now, rangeEnd);
+    return e > s ? (e - s) / 1000 : 0;
 }
 
 function idleToday(record, now) {
@@ -133,9 +143,10 @@ function buildWeek(devices, now, includeLive) {
                 continue;
             seconds += record.days ? (record.days[key] || 0) : 0;
             playing += record.playingDays ? (record.playingDays[key] || 0) : 0;
-            if (includeLive && offset === 0) {
-                seconds += liveToday(record, now);
-                playing += livePlayingToday(record, now);
+            if (includeLive) {
+                var dayEnd = nextDayStart(start);
+                seconds += liveInRange(record.activeStart, now, start, dayEnd);
+                playing += liveInRange(record.playingStart, now, start, dayEnd);
             }
         }
 
